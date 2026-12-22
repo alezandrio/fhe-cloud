@@ -15,6 +15,11 @@ import time
 import botocore
 from client_metrics_logger import log_client_metrics
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
 # Modelo Adaptado para Pneumonia (2 Classes)
 class SimpleCNN(nn.Module):
     def __init__(self):
@@ -45,6 +50,7 @@ s3_client = boto3.client('s3', region_name='eu-west-1')
 BUCKET_NAME = os.getenv("BUCKET_NAME")
 if not BUCKET_NAME:
     raise ValueError("A variável BUCKET_NAME não foi definida. Verifique o output do Terraform e injete-a no contentor.")
+MAX_POLL_SECONDS = int(os.getenv("MAX_POLL_SECONDS", "300"))
 
 # Funções Auxiliares de Fatiamento (Chunking)
 def get_model_shapes():
@@ -98,8 +104,20 @@ def get_loaders():
         transforms.Normalize(mean=[.5], std=[.5])
     ])
 
-    trainset = DataClass(split='train', transform=transform, download=True, root="/data")
-    testset = DataClass(split='test', transform=transform, download=True, root="/data")
+    os.makedirs("/data", exist_ok=True)
+    lock_path = "/data/.medmnist_download.lock"
+    if fcntl is not None:
+        # Evita race condition quando os 3 contentores descarregam o dataset em paralelo
+        with open(lock_path, "w") as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            try:
+                trainset = DataClass(split='train', transform=transform, download=True, root="/data")
+                testset = DataClass(split='test', transform=transform, download=True, root="/data")
+            finally:
+                fcntl.flock(lock_file, fcntl.LOCK_UN)
+    else:
+        trainset = DataClass(split='train', transform=transform, download=True, root="/data")
+        testset = DataClass(split='test', transform=transform, download=True, root="/data")
 
     targets = trainset.labels.squeeze()
 
@@ -175,7 +193,12 @@ class HospitalClient(fl.client.NumPyClient):
             s3_path = f"incoming/Ronda_{current_round}/Hospital_{CLIENT_ID}/chunk_{i//CHUNK_SIZE}.bytes"
             
             file_obj = io.BytesIO(enc_bytes)
-            s3_client.upload_fileobj(file_obj, BUCKET_NAME, s3_path)
+            s3_client.upload_fileobj(
+                file_obj,
+                BUCKET_NAME,
+                s3_path,
+                ExtraArgs={"Metadata": {"num-examples": str(len(trainloader.dataset))}},
+            )
             chunks_uploaded += 1
 
         self.enc_time_ms[current_round] = (time.time() - inicio_enc) * 1000
@@ -209,7 +232,8 @@ class HospitalClient(fl.client.NumPyClient):
         for i in range(num_chunks):
             s3_path = f"outgoing/Ronda_{round_to_download}/chunk_{i}_aggregated.bytes"
             
-            # Barreira de Polling: O Cliente espera bloqueado até a AWS Lambda acabar de processar!
+            # Barreira de Polling com timeout: evita bloqueio infinito caso a Lambda falhe
+            poll_start = time.time()
             while True:
                 try:
                     obj = s3_client.get_object(Bucket=BUCKET_NAME, Key=s3_path)
@@ -217,6 +241,10 @@ class HospitalClient(fl.client.NumPyClient):
                     break
                 except botocore.exceptions.ClientError as e:
                     if e.response['Error']['Code'] in ['NoSuchKey', '404']:
+                        if time.time() - poll_start > MAX_POLL_SECONDS:
+                            raise TimeoutError(
+                                f"Timeout ({MAX_POLL_SECONDS}s) à espera do chunk agregado: {s3_path}"
+                            )
                         print(f"[Hospital {CLIENT_ID}] ⏳ AWS Lambda a processar. A aguardar {s3_path}...", flush=True)
                         time.sleep(5)
                     else:

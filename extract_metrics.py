@@ -1,12 +1,13 @@
 import boto3
+import os
 import time
 import csv
 from datetime import datetime, timedelta
 
 # Configurações do Projeto
-LOG_GROUP_NAME = '/aws/lambda/fhe_chunk_aggregator'
-REGION_NAME = 'eu-west-1'
-HOURS_AGO = 4 # Extrair métricas das últimas 4 horas
+LOG_GROUP_NAME = os.getenv('LOG_GROUP_NAME', '/aws/lambda/fhe_chunk_aggregator')
+REGION_NAME = os.getenv('AWS_REGION', 'eu-west-1')
+HOURS_AGO = int(os.getenv('HOURS_AGO', '4')) # Extrair métricas das últimas N horas
 CSV_FILENAME = 'cloud_compute_metrics.csv' # Nome atualizado para a nova arquitetura
 
 def export_cloudwatch_metrics():
@@ -65,9 +66,9 @@ def export_cloudwatch_metrics():
             # Se a AWS registou um Init_Duration > 0, foi um Cold Start. Caso contrário, foi Warm Start.
             invoke_type = 'Cold' if float(init_dur) > 0 else 'Warm'
 
-            # Tratamento da memória: Converter os bytes puros da AWS para Megabytes (MB)
+            # Tratamento da memória: Converter bytes para MiB (alinhado com network_audit.py)
             mem_str = row_dict.get('@maxMemoryUsed', '0')
-            mem_mb = round(float(mem_str) / 1000000, 2)
+            mem_mb = round(float(mem_str) / (1024 * 1024), 2)
 
             writer.writerow([
                 row_dict.get('@timestamp'),

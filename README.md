@@ -15,7 +15,6 @@ Para manter uma arquitetura limpa, o repositório divide-se nas seguintes pastas
 Pré-Requisitos
 Para testares este projeto, precisas de ter instalado no teu sistema:
 
-    Para testares este projeto, precisas de ter instalado no teu sistema:
     * Docker e Docker Compose (Para simular os hospitais e compilar a Layer AWS).
     * Terraform (Para criar a infraestrutura na nuvem).
     * AWS CLI v2 (Para comunicar com a Amazon Web Services).
@@ -26,7 +25,7 @@ Para testares este projeto, precisas de ter instalado no teu sistema:
 ## Guião de Setup Passo a Passo
 
 ### Passo 1: Configuração da Conta AWS e Permissões
-Como o projeto utiliza a infraestrutura Serverless da Amazon (S3, EventBridge e Lambda), é necessário criar credenciais programáticas seguras.
+Como o projeto utiliza a infraestrutura Serverless da Amazon (S3, S3 Event Notifications e Lambda), é necessário criar credenciais programáticas seguras.
 1. Cria uma conta gratuita em `aws.amazon.com`.
 2. Acede à Consola da AWS, pesquisa por **IAM** e navega até **Users**.
 3. Clica em **Create user** e dá-lhe o nome `fhe-cloud-admin` (não dês acesso à consola web).
@@ -51,6 +50,7 @@ Preenche os dados solicitados da seguinte forma:
 Passo 3: Compilar a Layer Criptográfica (x86_64)
 Para garantir que a biblioteca TenSEAL funciona na AWS independentemente do teu processador local (Apple Silicon/ARM ou Intel), temos de compilar as dependências usando um emulador Linux.
 
+mkdir -p infra/layer_build
 cd infra/layer_build
 docker run --rm --platform linux/amd64 -v $(pwd):/var/task public.ecr.aws/sam/build-python3.12 /bin/sh -c "pip install tenseal numpy -t python/"
 zip -r tenseal_layer.zip python
@@ -88,7 +88,8 @@ Na raiz do projeto, arranca os hospitais e o servidor:
 docker-compose up --build
 
 --------------------------------------------------------------------------------
-Notas de Segurança
+Notas de Segurança e Limitações (PoC)
 
     Nunca faças commit das tuas credenciais da AWS para o GitHub. O ficheiro docker-compose.yml já está configurado para ler as tuas credenciais de forma segura através do volume ~/.aws:/root/.aws:ro em modo de leitura (Read-Only).
     Ficheiros .bytes e a diretoria .terraform são automaticamente excluídos pelo .gitignore definido no projeto para evitar corrupção e excesso de tamanho no repositório.
+    Modelo de chaves partilhadas (Single-Key FHE): Nesta PoC, todos os hospitais partilham o mesmo `secret_context.bytes` para simplificar a cifragem/decifragem. Isto protege os gradientes contra o servidor/cloud (*honest-but-curious*), mas não isola hospitais uns dos outros caso algum aceda ao S3. Para produção seria necessário *Multi-Key* ou *Threshold FHE*.

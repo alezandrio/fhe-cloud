@@ -3,9 +3,12 @@ import os
 from datetime import datetime
 
 # Configurações de Métricas Locais (Edge)
-# Este ficheiro está a ser gravado num volume partilhado do Docker
-# para que os 3 hospitais escrevam no mesmo ficheiro do PC.
-CSV_FILENAME = 'client_ml_metrics.csv'
+# Grava no volume partilhado metricas_locais (quando montado no Docker)
+# com um ficheiro por hospital para evitar corrupção por escrita concorrente.
+METRICS_DIR = '/app/metricas_locais' if os.path.isdir('/app/metricas_locais') else '.'
+
+def _get_csv_filename(hospital_id):
+    return os.path.join(METRICS_DIR, f'client_ml_metrics_{hospital_id}.csv')
 
 def log_client_metrics(ronda, hospital_id, accuracy, loss, enc_time_ms, dec_time_ms, end_to_end_time_ms):
     """
@@ -21,12 +24,13 @@ def log_client_metrics(ronda, hospital_id, accuracy, loss, enc_time_ms, dec_time
     - end_to_end_time_ms (float): Tempo total desde o início do treino até à receção do modelo global.
     """
     
-    ficheiro_existe = os.path.isfile(CSV_FILENAME)
+    csv_filename = _get_csv_filename(hospital_id)
+    ficheiro_existe = os.path.isfile(csv_filename)
     timestamp_agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     
     try:
         # Usamos mode='a' para acrescentar linhas sem apagar o histórico
-        with open(CSV_FILENAME, mode='a', newline='') as file:
+        with open(csv_filename, mode='a', newline='') as file:
             writer = csv.writer(file)
             
             # Criar o cabeçalho se for a primeira vez que o ficheiro é criado
@@ -54,7 +58,7 @@ def log_client_metrics(ronda, hospital_id, accuracy, loss, enc_time_ms, dec_time
                 round(end_to_end_time_ms, 2)
             ])
             
-        print(f"[{hospital_id}] Métricas da Ronda {ronda} gravadas com sucesso em {CSV_FILENAME}")
+        print(f"[{hospital_id}] Métricas da Ronda {ronda} gravadas com sucesso em {csv_filename}")
         
     except Exception as e:
         print(f"[{hospital_id}] Erro ao gravar métricas locais: {str(e)}")

@@ -4,10 +4,12 @@ import os
 from datetime import datetime
 
 # Configurações FinOps e Projeto
-BUCKET_NAME = 'fhe-cloud-chunks-1ed27e93'
-REGION = 'eu-west-1'
-NUM_HOSPITAIS = 3
-CSV_FILENAME = 'network_finops_metrics.csv' 
+BUCKET_NAME = os.getenv('BUCKET_NAME')
+if not BUCKET_NAME:
+    raise ValueError("A variável de ambiente BUCKET_NAME não foi definida. Executa: export BUCKET_NAME=$(terraform output -raw nome_do_bucket)")
+REGION = os.getenv('AWS_REGION', 'eu-west-1')
+NUM_HOSPITAIS = int(os.getenv('NUM_HOSPITAIS', '3'))
+CSV_FILENAME = 'network_finops_metrics.csv'
 
 def calcular_auditoria_rede():
     print(f"A iniciar Auditoria de Tráfego de Rede no bucket: {BUCKET_NAME}...")

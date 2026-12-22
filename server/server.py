@@ -1,16 +1,12 @@
 import flwr as fl
 from typing import List, Tuple, Union, Optional, Dict
 import numpy as np
-import tenseal as ts
 import os
 
-# Configuração e Chaves FHE
-print("[Servidor] A carregar Contexto Público FHE...", flush=True)
-with open("/keys/public_context.bytes", "rb") as f:
-    # O servidor só tem a Chave Pública e a Chave Relin. NÃO tem a Secret Key.
-    public_context = ts.context_from(f.read())
+NUM_CLIENTS = int(os.getenv("NUM_CLIENTS", "3"))
+NUM_ROUNDS = int(os.getenv("NUM_ROUNDS", "5"))
 
-# Estratégia de Agregação Homomórfica
+# Estratégia de Agregação (Plano de Controlo)
 class FHEFedAvg(fl.server.strategy.FedAvg):
     def aggregate_fit(
         self,
@@ -72,8 +68,8 @@ def fit_config(server_round: int) -> Dict[str, fl.common.Scalar]:
 # Definição da estratégia customizada
 strategy = FHEFedAvg(
     fraction_fit=1.0,
-    min_fit_clients=3,
-    min_available_clients=3,
+    min_fit_clients=NUM_CLIENTS,
+    min_available_clients=NUM_CLIENTS,
     evaluate_metrics_aggregation_fn=evaluate_metrics_aggregation_fn,
     on_fit_config_fn=fit_config,
 )
@@ -81,6 +77,6 @@ strategy = FHEFedAvg(
 print("[Servidor] Maestro Central FHE à espera dos hospitais na porta 8080...")
 fl.server.start_server(
     server_address="0.0.0.0:8080",
-    config=fl.server.ServerConfig(num_rounds=5),
+    config=fl.server.ServerConfig(num_rounds=NUM_ROUNDS),
     strategy=strategy,
 )
